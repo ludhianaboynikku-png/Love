@@ -1,0 +1,355 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdminOwner() {
+      return isSignedIn() &&
+             request.auth.token.email == 'ludhiana.boy.nikku@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidMachineType(t) {
+      return t in ['MULTI', 'MULTI_SEQUENCE', 'MULTI_SEQUENCE_CODING', 'AARI', 'SEQUENCE', 'ANY'];
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidString(data.displayName, 1, 120) &&
+             isValidString(data.email, 3, 200) &&
+             isOptionalString(data, 'mobile', 30) &&
+             isOptionalString(data, 'address', 300) &&
+             isOptionalString(data, 'preferredLanguage', 16) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSellListing(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isOptionalString(data, 'company', 100) &&
+             isValidString(data.model, 1, 120) &&
+             data.machineType is string && data.machineType in ['MULTI', 'MULTI_SEQUENCE', 'MULTI_SEQUENCE_CODING', 'AARI', 'SEQUENCE'] &&
+             isOptionalString(data, 'aariArea', 120) &&
+             data.heads is int && data.heads >= 1 && data.heads <= 60 &&
+             data.needles is int && data.needles >= 1 && data.needles <= 24 &&
+             data.year is int && data.year >= 1995 && data.year <= 2030 &&
+             isValidString(data.state, 1, 100) &&
+             isValidString(data.country, 1, 100) &&
+             isValidString(data.address, 2, 400) &&
+             data.estimatedRate is int && data.estimatedRate >= 0 && data.estimatedRate <= 500000000 &&
+             data.askingRate is int && data.askingRate >= 0 && data.askingRate <= 500000000 &&
+             data.commissionAmount is int && data.commissionAmount >= 0 && data.commissionAmount <= 50000000 &&
+             data.netPayout is int && data.netPayout >= 0 && data.netPayout <= 500000000 &&
+             isValidString(data.sellerName, 1, 120) &&
+             isValidString(data.sellerEmail, 3, 200) &&
+             isValidString(data.sellerMobile, 6, 30) &&
+             isOptionalString(data, 'notes', 1000) &&
+             isOptionalString(data, 'photoRef', 500) &&
+             isOptionalString(data, 'videoRef', 500) &&
+             data.status is string && data.status in ['ACTIVE', 'PENDING_PAYMENT', 'SOLD'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBuyRequest(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isOptionalString(data, 'preferredCompany', 100) &&
+             data.machineType is string && isValidMachineType(data.machineType) &&
+             isOptionalString(data, 'aariArea', 120) &&
+             isValidString(data.preferredArea, 1, 160) &&
+             (!('headsRequired' in data) || (data.headsRequired is int && data.headsRequired >= 0 && data.headsRequired <= 60)) &&
+             data.budgetMin is int && data.budgetMin >= 0 && data.budgetMin <= 500000000 &&
+             data.budgetMax is int && data.budgetMax >= data.budgetMin && data.budgetMax <= 500000000 &&
+             data.estimatedCommission is int && data.estimatedCommission >= 0 && data.estimatedCommission <= 50000000 &&
+             isValidString(data.buyerName, 1, 120) &&
+             isValidString(data.buyerEmail, 3, 200) &&
+             isValidString(data.buyerMobile, 6, 30) &&
+             isValidString(data.buyerAddress, 2, 400) &&
+             isOptionalString(data, 'notes', 1000) &&
+             data.status is string && data.status in ['OPEN', 'MATCHED', 'CLOSED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuotation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidString(data.modelLabel, 1, 140) &&
+             data.machineType is string && data.machineType in ['MULTI', 'MULTI_SEQUENCE', 'MULTI_SEQUENCE_CODING', 'AARI', 'SEQUENCE'] &&
+             isOptionalString(data, 'aariArea', 120) &&
+             data.heads is int && data.heads >= 1 && data.heads <= 60 &&
+             data.needles is int && data.needles >= 1 && data.needles <= 24 &&
+             data.newPriceBase is int && data.newPriceBase >= 0 && data.newPriceBase <= 500000000 &&
+             data.machineAgeYears is int && data.machineAgeYears >= 0 && data.machineAgeYears <= 35 &&
+             data.calculatedPrice is int && data.calculatedPrice >= 0 && data.calculatedPrice <= 500000000 &&
+             (!('customRate' in data) || (data.customRate is int && data.customRate >= 0 && data.customRate <= 500000000)) &&
+             data.commissionAmount is int && data.commissionAmount >= 0 && data.commissionAmount <= 50000000 &&
+             data.totalPayable is int && data.totalPayable >= 0 && data.totalPayable <= 550000000 &&
+             isOptionalString(data, 'customerName', 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInquiry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidString(data.name, 1, 120) &&
+             isValidString(data.email, 3, 200) &&
+             isValidString(data.mobile, 6, 30) &&
+             isValidString(data.address, 2, 400) &&
+             isValidString(data.subject, 1, 160) &&
+             isValidString(data.message, 1, 1500) &&
+             data.status is string && data.status in ['SUBMITTED', 'REPLIED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidString(data.referenceTitle, 1, 160) &&
+             data.machineAmount is int && data.machineAmount >= 0 && data.machineAmount <= 500000000 &&
+             data.commissionAmount is int && data.commissionAmount >= 0 && data.commissionAmount <= 50000000 &&
+             data.paidAmount is int && data.paidAmount >= 1 && data.paidAmount <= 50000000 &&
+             data.paymentMethod is string && data.paymentMethod in ['UPI_INTENT', 'RAZORPAY_CHECKOUT', 'BANK_TRANSFER'] &&
+             isValidString(data.transactionRef, 1, 120) &&
+             isValidString(data.payerName, 1, 120) &&
+             isValidString(data.payerEmail, 3, 200) &&
+             isValidString(data.payerMobile, 6, 30) &&
+             data.status is string && data.status in ['INITIATED', 'PENDING_VERIFICATION', 'VERIFIED', 'FAILED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomOrder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.orderKind is string && data.orderKind in ['NEW_MACHINE', 'PARTS'] &&
+             isOptionalString(data, 'company', 100) &&
+             isOptionalString(data, 'machineType', 40) &&
+             (!('heads' in data) || (data.heads is int && data.heads >= 0 && data.heads <= 39)) &&
+             isOptionalString(data, 'areaSize', 120) &&
+             data.condition is string && data.condition in ['NEW', 'OLD', 'ANY'] &&
+             isOptionalString(data, 'category', 100) &&
+             isValidString(data.itemTitle, 1, 160) &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 1000 &&
+             (!('estimatedRate' in data) || (data.estimatedRate is int && data.estimatedRate >= 0 && data.estimatedRate <= 500000000)) &&
+             isOptionalString(data, 'contactEmail', 200) &&
+             isOptionalString(data, 'contactMobile', 30) &&
+             isOptionalString(data, 'contactAddress', 400) &&
+             isOptionalString(data, 'notes', 1000) &&
+             data.status is string && data.status in ['OPEN', 'CONFIRMED', 'CLOSED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             (
+               (data.orderKind == 'NEW_MACHINE' &&
+                data.areaSize is string && data.areaSize.size() >= 3 &&
+                data.machineType in ['MULTI', 'MULTI_SEQUENCE', 'MULTI_SEQUENCE_CODING', 'AARI', 'SEQUENCE'] &&
+                (
+                  (data.machineType == 'AARI' && data.heads >= 1 && data.heads <= 39) ||
+                  (data.machineType != 'AARI' && data.heads >= 1 && data.heads <= 24)
+                )
+               ) ||
+               (data.orderKind == 'PARTS' &&
+                data.category is string && data.category.size() >= 2
+               )
+             );
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'mobile', 'address', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'mobile', 'address', 'preferredLanguage', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /sell_listings/{listingId} {
+        allow get: if (isOwner(userId) && isValidId(listingId)) || isAdminOwner();
+        allow list: if isOwner(userId) || isAdminOwner();
+        allow create: if isOwner(userId) &&
+                         isValidId(listingId) &&
+                         incoming().keys().hasAll(['userId', 'model', 'machineType', 'heads', 'needles', 'year', 'state', 'country', 'address', 'estimatedRate', 'askingRate', 'commissionAmount', 'netPayout', 'sellerName', 'sellerEmail', 'sellerMobile', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'company', 'model', 'machineType', 'aariArea', 'heads', 'needles', 'year', 'state', 'country', 'address', 'estimatedRate', 'askingRate', 'commissionAmount', 'netPayout', 'sellerName', 'sellerEmail', 'sellerMobile', 'notes', 'photoRef', 'videoRef', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidSellListing(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(listingId) &&
+                         isValidSellListing(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'SOLD' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['company', 'model', 'machineType', 'aariArea', 'heads', 'needles', 'year', 'state', 'country', 'address', 'estimatedRate', 'askingRate', 'commissionAmount', 'netPayout', 'sellerName', 'sellerEmail', 'sellerMobile', 'notes', 'photoRef', 'videoRef', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(listingId);
+      }
+
+      match /buy_requests/{requestId} {
+        allow get: if (isOwner(userId) && isValidId(requestId)) || isAdminOwner();
+        allow list: if isOwner(userId) || isAdminOwner();
+        allow create: if isOwner(userId) &&
+                         isValidId(requestId) &&
+                         incoming().keys().hasAll(['userId', 'machineType', 'preferredArea', 'budgetMin', 'budgetMax', 'estimatedCommission', 'buyerName', 'buyerEmail', 'buyerMobile', 'buyerAddress', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'preferredCompany', 'machineType', 'aariArea', 'preferredArea', 'headsRequired', 'budgetMin', 'budgetMax', 'estimatedCommission', 'buyerName', 'buyerEmail', 'buyerMobile', 'buyerAddress', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidBuyRequest(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(requestId) &&
+                         isValidBuyRequest(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'CLOSED' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['preferredCompany', 'machineType', 'aariArea', 'preferredArea', 'headsRequired', 'budgetMin', 'budgetMax', 'estimatedCommission', 'buyerName', 'buyerEmail', 'buyerMobile', 'buyerAddress', 'notes', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(requestId);
+      }
+
+      match /quotations/{quoteId} {
+        allow get: if isOwner(userId) && isValidId(quoteId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(quoteId) &&
+                         incoming().keys().hasAll(['userId', 'modelLabel', 'machineType', 'heads', 'needles', 'newPriceBase', 'machineAgeYears', 'calculatedPrice', 'commissionAmount', 'totalPayable', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'modelLabel', 'machineType', 'aariArea', 'heads', 'needles', 'newPriceBase', 'machineAgeYears', 'calculatedPrice', 'customRate', 'commissionAmount', 'totalPayable', 'customerName', 'createdAt', 'updatedAt']) &&
+                         isValidQuotation(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(quoteId);
+      }
+
+      match /inquiries/{inquiryId} {
+        allow get: if (isOwner(userId) && isValidId(inquiryId)) || isAdminOwner();
+        allow list: if isOwner(userId) || isAdminOwner();
+        allow create: if isOwner(userId) &&
+                         isValidId(inquiryId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'email', 'mobile', 'address', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'email', 'mobile', 'address', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidInquiry(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(inquiryId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isOwner(userId) && isValidId(paymentId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(paymentId) &&
+                         incoming().keys().hasAll(['userId', 'referenceTitle', 'machineAmount', 'commissionAmount', 'paidAmount', 'paymentMethod', 'transactionRef', 'payerName', 'payerEmail', 'payerMobile', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'referenceTitle', 'machineAmount', 'commissionAmount', 'paidAmount', 'paymentMethod', 'transactionRef', 'payerName', 'payerEmail', 'payerMobile', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().status in ['INITIATED', 'PENDING_VERIFICATION'] &&
+                         isValidPaymentRecord(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(paymentId) &&
+                         isValidPaymentRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().machineAmount == existing().machineAmount &&
+                         incoming().commissionAmount == existing().commissionAmount &&
+                         incoming().paidAmount == existing().paidAmount &&
+                         existing().status in ['INITIATED', 'PENDING_VERIFICATION'] &&
+                         incoming().status in ['INITIATED', 'PENDING_VERIFICATION', 'FAILED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['transactionRef', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /custom_orders/{orderId} {
+        allow get: if (isOwner(userId) && isValidId(orderId)) || isAdminOwner();
+        allow list: if isOwner(userId) || isAdminOwner();
+        allow create: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         incoming().keys().hasAll(['userId', 'orderKind', 'condition', 'itemTitle', 'quantity', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orderKind', 'company', 'machineType', 'heads', 'areaSize', 'condition', 'category', 'itemTitle', 'quantity', 'estimatedRate', 'contactEmail', 'contactMobile', 'contactAddress', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'OPEN' &&
+                         isValidCustomOrder(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         isValidCustomOrder(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().orderKind == existing().orderKind &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'CLOSED' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['company', 'machineType', 'heads', 'areaSize', 'condition', 'category', 'itemTitle', 'quantity', 'estimatedRate', 'contactEmail', 'contactMobile', 'contactAddress', 'notes', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+    }
+    // Zero-PII public machine showcase: ONLY photo, video, model/machine info, area size, and rate (INR).
+    // No email, mobile, phone, address, location, whatsapp, or party name fields are permitted.
+    match /public_machines/{machineId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                       isValidId(machineId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'category', 'machineType', 'condition', 'title', 'heads', 'needles', 'year', 'areaSize', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'category', 'machineType', 'condition', 'title', 'company', 'heads', 'needles', 'year', 'areaSize', 'rateInr', 'photoRef', 'videoRef', 'createdAt', 'updatedAt']) &&
+                       incoming().category in ['AARI', 'MULTI'] &&
+                       incoming().condition in ['NEW', 'OLD'] &&
+                       isValidMachineType(incoming().machineType) &&
+                       isValidString(incoming().title, 1, 160) &&
+                       isOptionalString(incoming(), 'company', 100) &&
+                       incoming().heads is int && incoming().heads >= 1 && incoming().heads <= 39 &&
+                       incoming().needles is int && incoming().needles >= 1 && incoming().needles <= 24 &&
+                       incoming().year is int && incoming().year >= 1995 && incoming().year <= 2030 &&
+                       isValidString(incoming().areaSize, 1, 120) &&
+                       (!('rateInr' in incoming()) || (incoming().rateInr is int && incoming().rateInr >= 0 && incoming().rateInr <= 500000000)) &&
+                       isOptionalString(incoming(), 'photoRef', 500) &&
+                       isOptionalString(incoming(), 'videoRef', 500) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow update: if false;
+      allow delete: if (isSignedIn() && existing().ownerUid == request.auth.uid) || isAdminOwner();
+    }
+
+    // Owner-only collectionGroup read access for the Owner Inbox
+    match /{path=**}/sell_listings/{listingId} {
+      allow read: if isAdminOwner();
+    }
+    match /{path=**}/buy_requests/{requestId} {
+      allow read: if isAdminOwner();
+    }
+    match /{path=**}/custom_orders/{orderId} {
+      allow read: if isAdminOwner();
+    }
+    match /{path=**}/inquiries/{inquiryId} {
+      allow read: if isAdminOwner();
+    }
+  }
+}

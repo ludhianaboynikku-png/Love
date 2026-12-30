@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and language preference for Deep Computer Embroidery.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User full name." },
+        "email": { "type": "string", "description": "User email address." },
+        "mobile": { "type": "string", "description": "Optional mobile number." },
+        "address": { "type": "string", "description": "Optional city/address." },
+        "preferredLanguage": { "type": "string", "description": "ISO language code (en, hi, pa, gu, ur, zh, etc.)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "SellListing": {
+      "title": "SellListing",
+      "description": "Seller embroidery machine listing with specs, media URIs, calculated rates, commission, and contact details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "company": { "type": "string", "description": "Machine manufacturer brand (optional)." },
+        "model": { "type": "string", "description": "Machine model name or code." },
+        "machineType": { "type": "string", "description": "MULTI, MULTI_SEQUENCE, MULTI_SEQUENCE_CODING, AARI, SEQUENCE." },
+        "aariArea": { "type": "string", "description": "Optional Aari work area specification." },
+        "heads": { "type": "integer", "description": "Number of embroidery heads." },
+        "needles": { "type": "integer", "description": "Number of needles per head." },
+        "year": { "type": "integer", "description": "Manufacturing year." },
+        "state": { "type": "string", "description": "State where machine is located." },
+        "country": { "type": "string", "description": "Country where machine is located." },
+        "address": { "type": "string", "description": "Full pickup/factory address." },
+        "estimatedRate": { "type": "integer", "description": "Auto-calculated market rate in INR." },
+        "askingRate": { "type": "integer", "description": "Seller asking price in INR." },
+        "commissionAmount": { "type": "integer", "description": "Calculated brokerage commission in INR." },
+        "netPayout": { "type": "integer", "description": "Estimated net seller payout after commission in INR." },
+        "sellerName": { "type": "string", "description": "Seller full name." },
+        "sellerEmail": { "type": "string", "description": "Seller Gmail / email ID." },
+        "sellerMobile": { "type": "string", "description": "Seller mobile number." },
+        "notes": { "type": "string", "description": "Optional biodata and condition notes." },
+        "photoRef": { "type": "string", "description": "Optional selected photo URI reference." },
+        "videoRef": { "type": "string", "description": "Optional selected video URI reference." },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING_PAYMENT", "SOLD"], "description": "Listing lifecycle status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "model", "machineType", "heads", "needles", "year", "state", "country", "address", "estimatedRate", "askingRate", "commissionAmount", "netPayout", "sellerName", "sellerEmail", "sellerMobile", "status", "createdAt", "updatedAt"]
+    },
+    "BuyRequest": {
+      "title": "BuyRequest",
+      "description": "Buyer requirement submission with desired machine type, Aari area, budget, commission preview, and contact info.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "preferredCompany": { "type": "string", "description": "Optional brand or Any." },
+        "machineType": { "type": "string", "description": "MULTI, MULTI_SEQUENCE, MULTI_SEQUENCE_CODING, AARI, SEQUENCE, ANY." },
+        "aariArea": { "type": "string", "description": "Optional Aari working area." },
+        "preferredArea": { "type": "string", "description": "Preferred region/city/state." },
+        "headsRequired": { "type": "integer", "description": "Preferred head count (0 means any)." },
+        "budgetMin": { "type": "integer", "description": "Minimum budget in INR." },
+        "budgetMax": { "type": "integer", "description": "Maximum budget in INR." },
+        "estimatedCommission": { "type": "integer", "description": "Calculated commission on max budget in INR." },
+        "buyerName": { "type": "string", "description": "Buyer full name." },
+        "buyerEmail": { "type": "string", "description": "Buyer Gmail / email ID." },
+        "buyerMobile": { "type": "string", "description": "Buyer mobile number." },
+        "buyerAddress": { "type": "string", "description": "Buyer delivery address." },
+        "notes": { "type": "string", "description": "Optional extra notes." },
+        "status": { "type": "string", "enum": ["OPEN", "MATCHED", "CLOSED"], "description": "Request status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "machineType", "preferredArea", "budgetMin", "budgetMax", "estimatedCommission", "buyerName", "buyerEmail", "buyerMobile", "buyerAddress", "status", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Saved machine price quotation calculated from model baseline, machine configuration, condition, and commission.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "modelLabel": { "type": "string", "description": "Machine model label." },
+        "machineType": { "type": "string", "description": "MULTI, MULTI_SEQUENCE, MULTI_SEQUENCE_CODING, AARI, SEQUENCE." },
+        "aariArea": { "type": "string", "description": "Optional Aari work area." },
+        "heads": { "type": "integer", "description": "Number of heads." },
+        "needles": { "type": "integer", "description": "Needles per head." },
+        "newPriceBase": { "type": "integer", "description": "Estimated new machine baseline price in INR." },
+        "machineAgeYears": { "type": "integer", "description": "Age in years (0 for brand new)." },
+        "calculatedPrice": { "type": "integer", "description": "Calculated market rate in INR." },
+        "customRate": { "type": "integer", "description": "Optional customer-entered rate override in INR." },
+        "commissionAmount": { "type": "integer", "description": "Calculated commission in INR." },
+        "totalPayable": { "type": "integer", "description": "Final quoted total including commission in INR." },
+        "customerName": { "type": "string", "description": "Optional customer name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "modelLabel", "machineType", "heads", "needles", "newPriceBase", "machineAgeYears", "calculatedPrice", "commissionAmount", "totalPayable", "createdAt", "updatedAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Customer contact form submission stored securely for follow-up.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Contact name." },
+        "email": { "type": "string", "description": "Contact Gmail / email." },
+        "mobile": { "type": "string", "description": "Contact mobile number." },
+        "address": { "type": "string", "description": "Contact address." },
+        "subject": { "type": "string", "description": "Inquiry subject." },
+        "message": { "type": "string", "description": "Inquiry message body." },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REPLIED"], "description": "Inquiry status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "email", "mobile", "address", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Commission booking or escrow token payment record linked to a user transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "referenceTitle": { "type": "string", "description": "Machine model or quotation reference." },
+        "machineAmount": { "type": "integer", "description": "Underlying machine value in INR." },
+        "commissionAmount": { "type": "integer", "description": "Calculated brokerage commission in INR." },
+        "paidAmount": { "type": "integer", "description": "Amount submitted in INR." },
+        "paymentMethod": { "type": "string", "enum": ["UPI_INTENT", "RAZORPAY_CHECKOUT", "BANK_TRANSFER"], "description": "Payment channel used." },
+        "transactionRef": { "type": "string", "description": "UTR / order reference ID." },
+        "payerName": { "type": "string", "description": "Payer full name." },
+        "payerEmail": { "type": "string", "description": "Payer email ID." },
+        "payerMobile": { "type": "string", "description": "Payer mobile number." },
+        "status": { "type": "string", "enum": ["INITIATED", "PENDING_VERIFICATION", "VERIFIED", "FAILED"], "description": "Payment status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "referenceTitle", "machineAmount", "commissionAmount", "paidAmount", "paymentMethod", "transactionRef", "payerName", "payerEmail", "payerMobile", "status", "createdAt", "updatedAt"]
+    },
+    "CustomOrder": {
+      "title": "CustomOrder",
+      "description": "New machine order (any brand, Aari 1-39H or Multi 1-24H with mandatory area size) or New/Old spare parts (saman) order.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderKind": { "type": "string", "enum": ["NEW_MACHINE", "PARTS"], "description": "Order category." },
+        "company": { "type": "string", "description": "Machine brand/company (any brand allowed)." },
+        "machineType": { "type": "string", "description": "MULTI, MULTI_SEQUENCE, MULTI_SEQUENCE_CODING, AARI, SEQUENCE." },
+        "heads": { "type": "integer", "description": "Head count: Aari 1-39, Multi 1-24." },
+        "areaSize": { "type": "string", "description": "Required working area W x H mm for new machines." },
+        "condition": { "type": "string", "enum": ["NEW", "OLD", "ANY"], "description": "Condition preference for parts or machine." },
+        "category": { "type": "string", "description": "Spare parts (saman) category." },
+        "itemTitle": { "type": "string", "description": "Order title or part name." },
+        "quantity": { "type": "integer", "description": "Quantity requested." },
+        "estimatedRate": { "type": "integer", "description": "Optional estimated rate in INR." },
+        "contactEmail": { "type": "string", "description": "Buyer email/ID required on form submission." },
+        "contactMobile": { "type": "string", "description": "Buyer mobile number required on form submission." },
+        "contactAddress": { "type": "string", "description": "Buyer delivery address required on form submission." },
+        "notes": { "type": "string", "description": "Additional specs or notes." },
+        "status": { "type": "string", "enum": ["OPEN", "CONFIRMED", "CLOSED"], "description": "Order lifecycle status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "orderKind", "condition", "itemTitle", "quantity", "status", "createdAt", "updatedAt"]
+    },
+    "PublicMachineItem": {
+      "title": "PublicMachineItem",
+      "description": "Zero-PII public machine showcase containing ONLY photo, video, category, machine info, and area size.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Uploader Firebase Auth UID for deletion only." },
+        "category": { "type": "string", "enum": ["AARI", "MULTI"], "description": "Main machine category." },
+        "machineType": { "type": "string", "description": "MULTI, MULTI_SEQUENCE, MULTI_SEQUENCE_CODING, AARI, SEQUENCE." },
+        "condition": { "type": "string", "enum": ["NEW", "OLD"], "description": "Machine condition." },
+        "title": { "type": "string", "description": "Machine title." },
+        "company": { "type": "string", "description": "Optional machine brand." },
+        "heads": { "type": "integer", "description": "Head count." },
+        "needles": { "type": "integer", "description": "Needles per head." },
+        "year": { "type": "integer", "description": "Manufacturing year." },
+        "areaSize": { "type": "string", "description": "Machine working area." },
+        "photoRef": { "type": "string", "description": "Optional photo URI." },
+        "videoRef": { "type": "string", "description": "Optional video URI." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerUid", "category", "machineType", "condition", "title", "heads", "needles", "year", "areaSize", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and language preference."
+    },
+    "/users/{userId}/sell_listings/{listingId}": {
+      "schema": { "$ref": "#/entities/SellListing" },
+      "description": "User's embroidery machine sale listings."
+    },
+    "/users/{userId}/buy_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BuyRequest" },
+      "description": "User's embroidery machine purchase requests."
+    },
+    "/users/{userId}/quotations/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "User's saved price quotations."
+    },
+    "/users/{userId}/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "User's submitted contact form inquiries."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "User's commission and booking payment records."
+    },
+    "/users/{userId}/custom_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CustomOrder" },
+      "description": "User's new machine orders (Aari 1-39H, Multi 1-24H, mandatory area) and new/old spare parts orders."
+    },
+    "/public_machines/{machineId}": {
+      "schema": { "$ref": "#/entities/PublicMachineItem" },
+      "description": "Strictly zero-PII public machine catalog searchable by area or category (photo, video, machine info, area only)."
+    }
+  }
+}

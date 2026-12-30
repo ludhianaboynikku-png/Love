@@ -1,0 +1,6 @@
+{
+  "name": "Deep Embroidery",
+  "description": "Computer embroidery machine marketplace, quotation generator, price list, commission calculator, multilingual UI, and secure payment checkout for Deep Computer Embroidery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
