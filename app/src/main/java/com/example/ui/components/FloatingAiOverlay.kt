@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,15 +112,58 @@ fun FloatingAiOverlay(
             Brush.linearGradient(colors = listOf(primaryColor, tertiaryColor))
         }
         val gapPx = remember(density) { with(density) { 8.dp.toPx() } }
+        val bubblePadYPx = remember(density) { with(density) { 10.dp.toPx() } }
+        val orbOnRight by remember(maxW, orbSizePx, minX, maxX) {
+            derivedStateOf {
+                val curX = (userOffsetX ?: maxX).coerceIn(minX, maxX)
+                (curX + orbSizePx / 2f) >= (maxW / 2f)
+            }
+        }
+        val maxBubbleWidthDp = remember(maxW, orbSizePx, marginPx, gapPx, density) {
+            with(density) { ((maxW * 0.62f) - marginPx).coerceAtLeast(120f).toDp() }.coerceAtMost(210.dp)
+        }
 
+        // Optional proactive speech tooltip beside the orb (never covers mid-screen form buttons or clips off-edge!)
+        if (!bubbleMessage.isNullOrBlank() && !isChatOpen) {
+            Surface(
+                onClick = onOrbClick,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(if (orbOnRight) Alignment.TopEnd else Alignment.TopStart)
+                    .offset {
+                        val curX = (userOffsetX ?: latestMaxX).coerceIn(latestMinX, latestMaxX)
+                        val curY = (userOffsetY ?: latestMaxY).coerceIn(latestMinY, latestMaxY)
+                        val xOff = if (orbOnRight) -(maxW - curX + gapPx) else curX + orbSizePx + gapPx
+                        val yOff = (curY + bubblePadYPx).coerceIn(latestMinY, latestMaxY)
+                        IntOffset(xOff.roundToInt(), yOff.roundToInt())
+                    }
+                    .widthIn(max = maxBubbleWidthDp)
+                    .testTag("floating_ai_bubble")
+            ) {
+                Text(
+                    text = bubbleMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // Always-visible, un-hideable AI Assistant Orb (strict 62dp touch target, GPU-only drag!)
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .wrapContentSize()
                 .offset {
-                    val x = (userOffsetX ?: maxX).coerceIn(minX, maxX)
-                    val y = (userOffsetY ?: maxY).coerceIn(minY, maxY)
-                    IntOffset(x.roundToInt(), y.roundToInt())
+                    val curX = (userOffsetX ?: latestMaxX).coerceIn(latestMinX, latestMaxX)
+                    val curY = (userOffsetY ?: latestMaxY).coerceIn(latestMinY, latestMaxY)
+                    IntOffset(curX.roundToInt(), curY.roundToInt())
                 }
+                .size(orbSizeDp)
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -136,59 +179,25 @@ fun FloatingAiOverlay(
                         }
                     )
                 }
+                .shadow(elevation = 6.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(orbGradient)
+                .clickable(onClick = onOrbClick)
+                .testTag("floating_ai_orb")
         ) {
-            // Optional proactive speech tooltip above the orb (instant show/hide, never blocks cards or hides the orb!)
-            if (!bubbleMessage.isNullOrBlank() && !isChatOpen) {
-                Surface(
-                    onClick = onOrbClick,
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset {
-                            IntOffset(0, -(orbSizePx + gapPx).roundToInt())
-                        }
-                        .widthIn(max = 176.dp)
-                        .testTag("floating_ai_bubble")
-                ) {
-                    Text(
-                        text = bubbleMessage,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 2,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            // Always-visible, un-hideable AI Assistant Orb (lightweight GPU render!)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(orbSizeDp)
-                    .shadow(elevation = 6.dp, shape = CircleShape)
-                    .clip(CircleShape)
-                    .background(orbGradient)
-                    .clickable(onClick = onOrbClick)
-                    .testTag("floating_ai_orb")
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "AI Assistant",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        text = "AI",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = "AI Assistant",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = "AI",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
             }
         }
     }

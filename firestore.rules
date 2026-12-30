@@ -190,6 +190,25 @@ service cloud.firestore {
              );
     }
 
+    function isValidKarigarSubmission(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.role is string && data.role in ['SEEKING_WORK', 'HIRING'] &&
+             (!('workerType' in data) || (data.workerType is string && data.workerType in ['KARIGAR', 'OPERATOR', 'HELPER'])) &&
+             data.machineCategory is string && data.machineCategory in ['MULTI', 'AARI'] &&
+             (!('personCount' in data) || (data.personCount is int && data.personCount >= 1 && data.personCount <= 100)) &&
+             isValidString(data.name, 1, 120) &&
+             isValidString(data.currentArea, 1, 200) &&
+             isValidString(data.preferredArea, 1, 200) &&
+             data.salaryOneMachineInr is int && data.salaryOneMachineInr >= 1 && data.salaryOneMachineInr <= 5000000 &&
+             data.salaryTwoMachinesInr is int && data.salaryTwoMachinesInr >= 1 && data.salaryTwoMachinesInr <= 5000000 &&
+             isValidString(data.mobile, 6, 30) &&
+             isValidString(data.address, 2, 400) &&
+             isOptionalString(data, 'notes', 1000) &&
+             data.status is string && data.status in ['OPEN', 'CLOSED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -310,6 +329,19 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['company', 'machineType', 'heads', 'areaSize', 'condition', 'category', 'itemTitle', 'quantity', 'estimatedRate', 'contactEmail', 'contactMobile', 'contactAddress', 'notes', 'status', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(orderId);
       }
+
+      match /karigar_submissions/{submissionId} {
+        allow get: if (isOwner(userId) && isValidId(submissionId)) || isAdminOwner();
+        allow list: if isOwner(userId) || isAdminOwner();
+        allow create: if isOwner(userId) &&
+                         isValidId(submissionId) &&
+                         incoming().keys().hasAll(['userId', 'role', 'machineCategory', 'name', 'currentArea', 'preferredArea', 'salaryOneMachineInr', 'salaryTwoMachinesInr', 'mobile', 'address', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'role', 'workerType', 'machineCategory', 'personCount', 'name', 'currentArea', 'preferredArea', 'salaryOneMachineInr', 'salaryTwoMachinesInr', 'mobile', 'address', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'OPEN' &&
+                         isValidKarigarSubmission(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(submissionId);
+      }
     }
     // Zero-PII public machine showcase: ONLY photo, video, model/machine info, area size, and rate (INR).
     // No email, mobile, phone, address, location, whatsapp, or party name fields are permitted.
@@ -338,6 +370,28 @@ service cloud.firestore {
       allow delete: if (isSignedIn() && existing().ownerUid == request.auth.uid) || isAdminOwner();
     }
 
+    // Zero-PII public Karigar / Operator / Helper showcase: ONLY role, workerType, machineCategory, personCount, displayName, and 1/2-machine salary.
+    // No mobile, phone, email, address, currentArea, preferredArea, or location fields are permitted.
+    match /public_karigar/{itemId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'role', 'machineCategory', 'displayName', 'salaryOneMachineInr', 'salaryTwoMachinesInr', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'role', 'workerType', 'machineCategory', 'personCount', 'displayName', 'salaryOneMachineInr', 'salaryTwoMachinesInr', 'createdAt', 'updatedAt']) &&
+                       incoming().role in ['SEEKING_WORK', 'HIRING'] &&
+                       (!('workerType' in incoming()) || (incoming().workerType is string && incoming().workerType in ['KARIGAR', 'OPERATOR', 'HELPER'])) &&
+                       incoming().machineCategory in ['MULTI', 'AARI'] &&
+                       (!('personCount' in incoming()) || (incoming().personCount is int && incoming().personCount >= 1 && incoming().personCount <= 100)) &&
+                       isValidString(incoming().displayName, 1, 120) &&
+                       incoming().salaryOneMachineInr is int && incoming().salaryOneMachineInr >= 1 && incoming().salaryOneMachineInr <= 5000000 &&
+                       incoming().salaryTwoMachinesInr is int && incoming().salaryTwoMachinesInr >= 1 && incoming().salaryTwoMachinesInr <= 5000000 &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow update: if false;
+      allow delete: if (isSignedIn() && existing().ownerUid == request.auth.uid) || isAdminOwner();
+    }
+
     // Owner-only collectionGroup read access for the Owner Inbox
     match /{path=**}/sell_listings/{listingId} {
       allow read: if isAdminOwner();
@@ -349,6 +403,9 @@ service cloud.firestore {
       allow read: if isAdminOwner();
     }
     match /{path=**}/inquiries/{inquiryId} {
+      allow read: if isAdminOwner();
+    }
+    match /{path=**}/karigar_submissions/{submissionId} {
       allow read: if isAdminOwner();
     }
   }

@@ -182,6 +182,48 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["ownerUid", "category", "machineType", "condition", "title", "heads", "needles", "year", "areaSize", "createdAt", "updatedAt"]
+    },
+    "KarigarSubmission": {
+      "title": "KarigarSubmission",
+      "description": "Private Karigar / Operator submission (SEEKING_WORK or HIRING, MULTI or AARI) with area, salary, mobile, and address visible only to owner and submitter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "role": { "type": "string", "enum": ["SEEKING_WORK", "HIRING"], "description": "Kaam Chahiye or Karigar/Helper Chahiye." },
+        "workerType": { "type": "string", "enum": ["KARIGAR", "OPERATOR", "HELPER"], "description": "Worker category." },
+        "machineCategory": { "type": "string", "enum": ["MULTI", "AARI"], "description": "MULTI or AARI." },
+        "personCount": { "type": "integer", "description": "Number of people (1..100)." },
+        "name": { "type": "string", "description": "Name of karigar/helper/operator or factory contact." },
+        "currentArea": { "type": "string", "description": "Private current working area." },
+        "preferredArea": { "type": "string", "description": "Private preferred working area." },
+        "salaryOneMachineInr": { "type": "integer", "description": "Monthly salary for 1 machine in INR." },
+        "salaryTwoMachinesInr": { "type": "integer", "description": "Monthly salary for 2 machines in INR." },
+        "mobile": { "type": "string", "description": "Private mobile number." },
+        "address": { "type": "string", "description": "Private full address." },
+        "notes": { "type": "string", "description": "Optional notes." },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"], "description": "Status." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "machineCategory", "name", "currentArea", "preferredArea", "salaryOneMachineInr", "salaryTwoMachinesInr", "mobile", "address", "status", "createdAt", "updatedAt"]
+    },
+    "PublicKarigarItem": {
+      "title": "PublicKarigarItem",
+      "description": "Zero-PII public Karigar / Operator / Helper listing showing ONLY role, workerType, machineCategory, personCount, displayName, and 1/2-machine salary.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Uploader Firebase Auth UID for deletion only." },
+        "role": { "type": "string", "enum": ["SEEKING_WORK", "HIRING"], "description": "SEEKING_WORK or HIRING." },
+        "workerType": { "type": "string", "enum": ["KARIGAR", "OPERATOR", "HELPER"], "description": "Worker category." },
+        "machineCategory": { "type": "string", "enum": ["MULTI", "AARI"], "description": "MULTI or AARI." },
+        "personCount": { "type": "integer", "description": "Number of people (1..100)." },
+        "displayName": { "type": "string", "description": "Name shown publicly." },
+        "salaryOneMachineInr": { "type": "integer", "description": "Monthly salary for 1 machine in INR." },
+        "salaryTwoMachinesInr": { "type": "integer", "description": "Monthly salary for 2 machines in INR." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "role", "machineCategory", "displayName", "salaryOneMachineInr", "salaryTwoMachinesInr", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -216,6 +258,14 @@
     "/public_machines/{machineId}": {
       "schema": { "$ref": "#/entities/PublicMachineItem" },
       "description": "Strictly zero-PII public machine catalog searchable by area or category (photo, video, machine info, area only)."
+    },
+    "/users/{userId}/karigar_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/KarigarSubmission" },
+      "description": "Private Karigar/Operator submissions with mobile, address, and areas strictly hidden from public."
+    },
+    "/public_karigar/{itemId}": {
+      "schema": { "$ref": "#/entities/PublicKarigarItem" },
+      "description": "Strictly zero-PII public Karigar showcase showing ONLY name, role, Multi/Aari, and 1/2-machine salary."
     }
   }
 }

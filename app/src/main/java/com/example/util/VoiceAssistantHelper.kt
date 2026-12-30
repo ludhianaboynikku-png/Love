@@ -1,15 +1,18 @@
 package com.example.util
 
 import android.content.Context
-import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.i18n.AppLanguage
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * Provides an app-wide callback so ANY form or input screen can ask the always-visible
@@ -18,15 +21,15 @@ import java.util.concurrent.Executors
 val LocalAiVoiceGuide = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /**
- * Non-blocking, lazy on-device Text-to-Speech helper for multilingual welcome,
+ * Non-blocking, pre-warmable on-device Text-to-Speech helper for multilingual welcome,
  * goodbye ("Good Luck!"), 1-minute idle prompts, and form error guidance.
- * Checks TTS engine availability on a background thread before touching Binder,
- * and disables itself cleanly if unavailable so the UI never stutters or hangs.
+ * Uses Android AudioAttributes for clear speech and defers shutdown until the goodbye
+ * utterance finishes so closing the app never cuts off "Good Luck!".
  */
 class VoiceAssistantHelper(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
+    private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "VoiceAssistantTTS").apply { isDaemon = true }
     }
 
@@ -46,103 +49,183 @@ class VoiceAssistantHelper(context: Context) {
     private var isShutDown = false
 
     @Volatile
-    private var pendingUtterance: Pair<String, AppLanguage>? = null
+    private var shutdownPending = false
 
-    private fun hasTtsEngine(): Boolean = runCatching {
-        val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
-        appContext.packageManager.queryIntentServices(intent, 0).isNotEmpty()
-    }.getOrDefault(false)
+    @Volatile
+    private var pendingUtterance: Triple<String, AppLanguage, Boolean>? = null
+
+    @Volatile
+    private var lastSpokenText: String = ""
+
+    @Volatile
+    private var lastSpokenAt: Long = 0L
+
+    /**
+     * Quietly warms up TextToSpeech after the first frame settles so picking a language,
+     * hitting a form error, or closing the app speaks immediately with zero UI pause.
+     */
+    fun preWarm() {
+        ensureInitialized()
+    }
 
     private fun ensureInitialized() {
         if (isShutDown || isReady || isInitializing || isUnavailable) return
         isInitializing = true
-        executor.execute {
-            if (isShutDown) {
+        mainHandler.post {
+            if (isShutDown || isUnavailable || isReady) {
                 isInitializing = false
-                return@execute
+                return@post
             }
-            if (!hasTtsEngine()) {
+            try {
+                val instance = TextToSpeech(appContext) { status ->
+                    isInitializing = false
+                    if (isShutDown) return@TextToSpeech
+                    if (status == TextToSpeech.SUCCESS) {
+                        configureInstance(tts)
+                        isReady = true
+                        val pending = pendingUtterance
+                        pendingUtterance = null
+                        if (pending != null) {
+                            speakInternal(pending.first, pending.second, pending.third)
+                        } else if (shutdownPending) {
+                            releaseEngineNow()
+                        }
+                    } else {
+                        isUnavailable = true
+                        pendingUtterance = null
+                        Log.w(TAG, "TTS init status: $status")
+                        if (shutdownPending) {
+                            releaseEngineNow()
+                        }
+                    }
+                }
+                if (isShutDown) {
+                    runCatching { instance.shutdown() }
+                } else {
+                    tts = instance
+                }
+            } catch (err: Throwable) {
                 isUnavailable = true
                 isInitializing = false
                 pendingUtterance = null
-                Log.w(TAG, "No TTS engine installed; voice prompts skipped smoothly.")
-                return@execute
-            }
-            mainHandler.post {
-                if (isShutDown || isUnavailable) {
-                    isInitializing = false
-                    return@post
-                }
-                try {
-                    val instance = TextToSpeech(appContext) { status ->
-                        isInitializing = false
-                        if (isShutDown) return@TextToSpeech
-                        if (status == TextToSpeech.SUCCESS) {
-                            isReady = true
-                            pendingUtterance?.let { (text, lang) ->
-                                pendingUtterance = null
-                                speakInternal(text, lang)
-                            }
-                        } else {
-                            isUnavailable = true
-                            pendingUtterance = null
-                            Log.w(TAG, "TTS init status: $status")
-                        }
-                    }
-                    if (isShutDown) {
-                        runCatching { instance.shutdown() }
-                    } else {
-                        tts = instance
-                    }
-                } catch (err: Throwable) {
-                    isUnavailable = true
-                    isInitializing = false
-                    pendingUtterance = null
-                    Log.w(TAG, "TTS unavailable", err)
+                Log.w(TAG, "TTS unavailable", err)
+                if (shutdownPending) {
+                    releaseEngineNow()
                 }
             }
         }
     }
 
-    fun speak(text: String, language: AppLanguage) {
+    private fun configureInstance(engine: TextToSpeech?) {
+        engine ?: return
+        runCatching {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            engine.setSpeechRate(0.98f)
+            engine.setPitch(1.0f)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == GOODBYE_UTTERANCE_ID && shutdownPending) {
+                        releaseEngineNow()
+                    }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == GOODBYE_UTTERANCE_ID && shutdownPending) {
+                        releaseEngineNow()
+                    }
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    if (utteranceId == GOODBYE_UTTERANCE_ID && shutdownPending) {
+                        releaseEngineNow()
+                    }
+                }
+            })
+        }
+    }
+
+    fun speak(text: String, language: AppLanguage, isGoodbye: Boolean = false) {
         if (text.isBlank() || isShutDown || isUnavailable) return
+        val now = System.currentTimeMillis()
+        if (!isGoodbye && text == lastSpokenText && now - lastSpokenAt < 800L) return
+        lastSpokenText = text
+        lastSpokenAt = now
+
         if (!isReady) {
-            pendingUtterance = text to language
+            pendingUtterance = Triple(text, language, isGoodbye)
             ensureInitialized()
             return
         }
-        speakInternal(text, language)
+        speakInternal(text, language, isGoodbye)
     }
 
-    private fun speakInternal(text: String, language: AppLanguage) {
+    private fun speakInternal(text: String, language: AppLanguage, isGoodbye: Boolean) {
         if (isShutDown) return
-        executor.execute {
-            if (isShutDown) return@execute
-            val engine = tts ?: return@execute
-            try {
-                val locale = localeFor(language)
-                val langResult = engine.setLanguage(locale)
-                if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine.setLanguage(Locale.ENGLISH)
+        runCatching {
+            executor.execute {
+                if (isShutDown) return@execute
+                val engine = tts ?: return@execute
+                try {
+                    val locale = localeFor(language)
+                    val langResult = engine.setLanguage(locale)
+                    if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        val fallbackIndia = engine.setLanguage(Locale.forLanguageTag("en-IN"))
+                        if (fallbackIndia == TextToSpeech.LANG_MISSING_DATA || fallbackIndia == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            engine.setLanguage(Locale.ENGLISH)
+                        }
+                    }
+                    val utteranceId = if (isGoodbye) GOODBYE_UTTERANCE_ID else "deep_emb_ai_${System.currentTimeMillis()}"
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                } catch (err: Throwable) {
+                    Log.w(TAG, "TTS speak failed", err)
+                    if (isGoodbye && shutdownPending) {
+                        releaseEngineNow()
+                    }
                 }
-                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deep_emb_ai_${System.currentTimeMillis()}")
-            } catch (err: Throwable) {
-                Log.w(TAG, "TTS speak failed", err)
             }
         }
     }
 
     fun stop() {
-        if (isShutDown || tts == null) return
-        executor.execute {
-            try {
-                tts?.stop()
-            } catch (_: Throwable) {
+        if (isShutDown || tts == null || shutdownPending) return
+        runCatching {
+            executor.execute {
+                try {
+                    tts?.stop()
+                } catch (_: Throwable) {
+                }
             }
         }
     }
 
-    fun shutdown() {
+    /**
+     * Allows an in-flight goodbye ("Good Luck!") utterance to finish naturally
+     * (up to a 4.5s safety cap) before releasing the TTS engine.
+     */
+    fun shutdownAfterSpeech() {
+        if (isShutDown) return
+        shutdownPending = true
+        mainHandler.removeCallbacksAndMessages(null)
+        if (!isReady && pendingUtterance == null) {
+            releaseEngineNow()
+            return
+        }
+        runCatching {
+            executor.schedule({ releaseEngineNow() }, 4500L, TimeUnit.MILLISECONDS)
+        }.onFailure {
+            releaseEngineNow()
+        }
+    }
+
+    private fun releaseEngineNow() {
+        if (isShutDown) return
         isShutDown = true
         isReady = false
         isInitializing = false
@@ -151,19 +234,31 @@ class VoiceAssistantHelper(context: Context) {
         val engine = tts
         tts = null
         if (engine != null) {
-            executor.execute {
-                try {
-                    engine.stop()
-                    engine.shutdown()
-                } catch (_: Throwable) {
+            runCatching {
+                executor.execute {
+                    try {
+                        engine.stop()
+                        engine.shutdown()
+                    } catch (_: Throwable) {
+                    }
+                    runCatching { executor.shutdown() }
                 }
+            }.onFailure {
+                runCatching { engine.shutdown() }
+                runCatching { executor.shutdown() }
             }
+        } else {
+            runCatching { executor.shutdown() }
         }
-        executor.shutdown()
+    }
+
+    fun shutdown() {
+        releaseEngineNow()
     }
 
     companion object {
         private const val TAG = "VoiceAssistantHelper"
+        private const val GOODBYE_UTTERANCE_ID = "deep_emb_goodbye"
 
         fun localeFor(language: AppLanguage): Locale = when (language.code) {
             "hi" -> Locale.forLanguageTag("hi-IN")
@@ -274,6 +369,30 @@ class VoiceAssistantHelper(context: Context) {
                     "zh" -> "请先确认该配件是电子件还是机械件，然后再提交。"
                     else -> "Please choose first whether this item is Electronic or Mechanical before submitting."
                 }
+                k.contains("karigar_name") -> when (language.code) {
+                    "hi" -> "गलती हुई है: कारीगर या फ़ैक्ट्री का नाम खाली है। कृपया अपना नाम लिखें।"
+                    "pa" -> "ਗਲਤੀ ਹੋਈ ਹੈ: ਕਾਰੀਗਰ ਜਾਂ ਫੈਕਟਰੀ ਦਾ ਨਾਮ ਖਾਲੀ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਨਾਮ ਭਰੋ।"
+                    "gu" -> "ભૂલ થઈ છે: કારીગર કે ફેક્ટરીનું નામ ખાલી છે. કૃપા કરીને નામ લખો."
+                    "ur" -> "غلطی ہوئی ہے: کاریگر یا فیکٹری کا نام خالی ہے۔ براہ کرم نام لکھیں۔"
+                    "zh" -> "输入有误：请填写姓名或工厂名称。"
+                    else -> "Mistake in Name field: please enter the karigar or factory name."
+                }
+                k.contains("person_count") -> when (language.code) {
+                    "hi" -> "गलती हुई है: कितने बंदे चाहिए या काम करना चाहते हैं, यहाँ 1 से 100 के बीच संख्या भरें।"
+                    "pa" -> "ਗਲਤੀ ਹੋਈ ਹੈ: ਕਿੰਨੇ ਬੰਦੇ ਚਾਹੀਦੇ ਹਨ ਜਾਂ ਕੰਮ ਕਰਨਾ ਚਾਹੁੰਦੇ ਹਨ, ਇੱਥੇ 1 ਤੋਂ 100 ਤੱਕ ਨੰਬਰ ਭਰੋ।"
+                    "gu" -> "ભૂલ થઈ છે: કેટલા માણસો જોઈએ છે કે કામ કરવું છે, અહીં 1 થી 100 સુધી નંબર ભરો."
+                    "ur" -> "غلطی ہوئی ہے: کتنے افراد چاہئیں یا کام کرنا چاہتے ہیں، یہاں 1 سے 100 تک نمبر بھریں۔"
+                    "zh" -> "输入有误：请填写 1 到 100 之间的人数。"
+                    else -> "Mistake in Count field: please enter how many people (1 to 100)."
+                }
+                k.contains("salary") -> when (language.code) {
+                    "hi" -> "गलती हुई है: सैलरी खाली है। 1 मशीन और 2 मशीन दोनों की सैलरी रुपये में भरें।"
+                    "pa" -> "ਗਲਤੀ ਹੋਈ ਹੈ: ਸੈਲਰੀ ਖਾਲੀ ਹੈ। 1 ਮਸ਼ੀਨ ਅਤੇ 2 ਮਸ਼ੀਨ ਦੋਵਾਂ ਦੀ ਸੈਲਰੀ ਭਰੋ।"
+                    "gu" -> "ભૂલ થઈ છે: પગાર ખાલી છે. 1 મશીન અને 2 મશીન બંનેનો પગાર ભરો."
+                    "ur" -> "غلطی ہوئی ہے: تنخواہ خالی ہے۔ 1 مشین اور 2 مشین دونوں کی تنخواہ بھریں۔"
+                    "zh" -> "输入有误：请同时填写 1 台和 2 台机器的月薪。"
+                    else -> "Mistake in Salary field: please enter salary for both 1 machine and 2 machines."
+                }
                 k.contains("model") || k.contains("part name") || k.contains("title") -> when (language.code) {
                     "hi" -> "गलती हुई है: मॉडल या सामान का नाम खाली है। यहाँ सही पार्ट या मॉडल का नाम लिखें, खाली न छोड़ें।"
                     "pa" -> "ਗਲਤੀ ਹੋਈ ਹੈ: ਮਾਡਲ ਜਾਂ ਸਾਮਾਨ ਦਾ ਨਾਮ ਖਾਲੀ ਹੈ। ਇੱਥੇ ਸਹੀ ਨਾਮ ਲਿਖੋ।"
@@ -346,6 +465,30 @@ class VoiceAssistantHelper(context: Context) {
                     "ur" -> "Electronic یا Mechanical چنیں"
                     "zh" -> "请选择电子件或机械件"
                     else -> "Pick Electronic or Mechanical"
+                }
+                k.contains("karigar_name") -> when (language.code) {
+                    "hi" -> "नाम भरें"
+                    "pa" -> "ਨਾਮ ਭਰੋ"
+                    "gu" -> "નામ ભરો"
+                    "ur" -> "نام بھریں"
+                    "zh" -> "请填写姓名"
+                    else -> "Enter name"
+                }
+                k.contains("person_count") -> when (language.code) {
+                    "hi" -> "संख्या भरें (1–100)"
+                    "pa" -> "ਗਿਣਤੀ ਭਰੋ (1–100)"
+                    "gu" -> "સંખ્યા ભરો (1–100)"
+                    "ur" -> "تعداد بھریں (1–100)"
+                    "zh" -> "请填人数 (1–100)"
+                    else -> "Enter count (1–100)"
+                }
+                k.contains("salary") -> when (language.code) {
+                    "hi" -> "1 और 2 मशीन की सैलरी भरें"
+                    "pa" -> "1 ਅਤੇ 2 ਮਸ਼ੀਨ ਦੀ ਸੈਲਰੀ ਭਰੋ"
+                    "gu" -> "1 અને 2 મશીનનો પગાર ભરો"
+                    "ur" -> "1 اور 2 مشین کی تنخواہ بھریں"
+                    "zh" -> "请填写 1/2 台机器月薪"
+                    else -> "Enter 1 & 2 machine salary"
                 }
                 k.contains("model") || k.contains("part name") || k.contains("title") -> when (language.code) {
                     "hi" -> "मॉडल / सामान का नाम भरें"

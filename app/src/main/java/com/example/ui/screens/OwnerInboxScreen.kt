@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,18 +13,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +43,9 @@ import com.example.R
 import com.example.model.BuyRequest
 import com.example.model.CustomOrder
 import com.example.model.Inquiry
+import com.example.model.KarigarRole
+import com.example.model.KarigarSubmission
+import com.example.model.KarigarWorkerType
 import com.example.model.SellListing
 import com.example.ui.components.EmptyRecordCard
 import com.example.util.ExternalIntents
@@ -57,7 +60,7 @@ import kotlinx.coroutines.tasks.await
 @Composable
 fun OwnerInboxScreen() {
     val context = LocalContext.current
-    var section by remember { mutableIntStateOf(0) } // 0=New/Saman, 1=Old Buy, 2=Old Sell, 3=Inquiries
+    var section by remember { mutableIntStateOf(0) } // 0=New/Saman, 1=Old Buy, 2=Old Sell, 3=Inquiries, 4=Karigar
     var reloadKey by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -65,6 +68,7 @@ fun OwnerInboxScreen() {
     var buys by remember { mutableStateOf<List<BuyRequest>>(emptyList()) }
     var sells by remember { mutableStateOf<List<SellListing>>(emptyList()) }
     var inquiries by remember { mutableStateOf<List<Inquiry>>(emptyList()) }
+    var karigarList by remember { mutableStateOf<List<KarigarSubmission>>(emptyList()) }
 
     LaunchedEffect(reloadKey) {
         isLoading = true
@@ -76,10 +80,12 @@ fun OwnerInboxScreen() {
             val bSnap = db.collectionGroup("buy_requests").get().await()
             val sSnap = db.collectionGroup("sell_listings").get().await()
             val iSnap = db.collectionGroup("inquiries").get().await()
+            val kSnap = db.collectionGroup("karigar_submissions").get().await()
             orders = oSnap.toObjects(CustomOrder::class.java)
             buys = bSnap.toObjects(BuyRequest::class.java)
             sells = sSnap.toObjects(SellListing::class.java)
             inquiries = iSnap.toObjects(Inquiry::class.java)
+            karigarList = kSnap.toObjects(KarigarSubmission::class.java)
         }.onFailure { err ->
             errorMsg = err.message ?: "Unable to load submissions."
         }
@@ -121,20 +127,26 @@ fun OwnerInboxScreen() {
                 }
             }
             item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val labels = listOf(
-                        "New(${orders.size})",
-                        "Buy(${buys.size})",
-                        "Sell(${sells.size})",
-                        "Msg(${inquiries.size})"
-                    )
+                val labels = listOf(
+                    "New (${orders.size})",
+                    "Buy (${buys.size})",
+                    "Sell (${sells.size})",
+                    "Msg (${inquiries.size})",
+                    "Karigar (${karigarList.size})"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     labels.forEachIndexed { idx, label ->
-                        SegmentedButton(
+                        FilterChip(
                             selected = section == idx,
                             onClick = { section = idx },
-                            shape = SegmentedButtonDefaults.itemShape(idx, labels.size),
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.testTag("owner_inbox_tab_$idx")
-                        ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
                     }
                 }
             }
@@ -200,7 +212,7 @@ fun OwnerInboxScreen() {
                         note = s.notes
                     )
                 }
-                else -> if (inquiries.isEmpty()) {
+                3 -> if (inquiries.isEmpty()) {
                     item { EmptyRecordCard("No submitted inquiries yet.") }
                 } else items(inquiries, key = { it.id.ifBlank { it.hashCode().toString() } }) { i ->
                     OwnerSubmissionCard(
@@ -208,6 +220,20 @@ fun OwnerInboxScreen() {
                         meta = "Status: ${i.status}",
                         contact = "Name: ${i.name}\nGmail: ${i.email}\nMobile: ${i.mobile}\nAddress: ${i.address}",
                         note = i.message
+                    )
+                }
+                else -> if (karigarList.isEmpty()) {
+                    item { EmptyRecordCard("No submitted Staff / Kaam entries yet.") }
+                } else items(karigarList, key = { it.id.ifBlank { it.hashCode().toString() } }) { k ->
+                    val roleTag = if (k.role == KarigarRole.HIRING.code) "STAFF CHAHIYE" else "KAAM CHAHIYE"
+                    val wType = KarigarWorkerType.fromCode(k.workerType)
+                    val cnt = k.personCount.coerceAtLeast(1L)
+                    OwnerSubmissionCard(
+                        title = "${k.name.ifBlank { wType.label }} ($cnt ${wType.label})",
+                        meta = "$roleTag • ${wType.label.uppercase()} • ${k.machineCategory} • Count: $cnt • 1M: ${ExternalIntents.formatInr(k.salaryOneMachineInr)}/mo • 2M: ${ExternalIntents.formatInr(k.salaryTwoMachinesInr)}/mo",
+                        contact = "Current Area: ${k.currentArea}\nPreferred Area: ${k.preferredArea}\nMobile: ${k.mobile}\nAddress: ${k.address}",
+                        note = k.notes,
+                        badge = k.machineCategory
                     )
                 }
             }

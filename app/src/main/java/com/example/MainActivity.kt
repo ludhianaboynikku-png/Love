@@ -78,10 +78,12 @@ import com.example.model.BuyRequest
 import com.example.model.ConditionChoice
 import com.example.model.CustomOrder
 import com.example.model.FlowAction
+import com.example.model.KarigarRole
 import com.example.model.MachineType
 import com.example.model.MainCategory
 import com.example.model.PaymentRecord
 import com.example.model.PricingEngine
+import com.example.model.PublicKarigarItem
 import com.example.model.PublicMachineItem
 import com.example.model.Quotation
 import com.example.model.SellListing
@@ -100,6 +102,7 @@ import com.example.ui.screens.CategoryFlowScreen
 import com.example.ui.screens.CommissionSummaryScreen
 import com.example.ui.screens.ContactPayScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.KarigarScreen
 import com.example.ui.screens.OwnerInboxScreen
 import com.example.ui.screens.PaymentCheckoutSheet
 import com.example.ui.screens.QuoteAndPriceScreen
@@ -115,6 +118,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,7 +138,7 @@ enum class AppTab(
     MORE(Icons.Rounded.ContactPhone, Icons.Outlined.ContactPhone, "nav_more")
 }
 
-enum class HomeHub { BUY, SELL }
+enum class HomeHub { BUY, SELL, KAAM_CHAHIYE, STAFF_CHAHIYE }
 
 private fun buildPublicCatalogWithRates(publicMachines: List<PublicMachineItem>): List<PublicMachineItem> {
     val baseCatalog = PricingEngine.officialPriceList.mapIndexed { idx, p ->
@@ -211,7 +215,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (wentToBackground && hasConfirmedLanguage) {
+        if (wentToBackground) {
             wentToBackground = false
             val lang = activeLanguage
             voiceHelper.speak(VoiceAssistantHelper.welcomeSpeech(lang), lang)
@@ -220,17 +224,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && hasConfirmedLanguage) {
+        if (!isChangingConfigurations) {
             wentToBackground = true
             val lang = activeLanguage
-            voiceHelper.speak(VoiceAssistantHelper.goodbyeSpeech(lang), lang)
-            Toast.makeText(this, VoiceAssistantHelper.goodbyeToastShort(lang), Toast.LENGTH_SHORT).show()
+            voiceHelper.speak(VoiceAssistantHelper.goodbyeSpeech(lang), lang, isGoodbye = true)
+            Toast.makeText(applicationContext, VoiceAssistantHelper.goodbyeToastShort(lang), Toast.LENGTH_SHORT).show()
         }
     }
 
     override fun onDestroy() {
         if (isFinishing) {
-            voiceHelper.shutdown()
+            voiceHelper.shutdownAfterSpeech()
         }
         super.onDestroy()
     }
@@ -267,16 +271,14 @@ private fun AppRoot(
     val aiMessages by aiViewModel.messages.collectAsStateWithLifecycle()
     val aiStatus by aiViewModel.status.collectAsStateWithLifecycle()
 
+    LaunchedEffect(Unit) {
+        delay(500L)
+        voiceHelper.preWarm()
+    }
+
     LaunchedEffect(currentLanguage, hasSelectedStored, hasSelectedLaunchLanguage) {
         val confirmed = hasSelectedStored || hasSelectedLaunchLanguage
         onLanguageSynced(currentLanguage, confirmed)
-        if (hasSelectedStored && !hasSpokenColdWelcome) {
-            hasSelectedLaunchLanguage = true
-            hasSpokenColdWelcome = true
-            aiBubbleMessage = VoiceAssistantHelper.welcomeBubbleShort(currentLanguage)
-            delay(900L)
-            voiceHelper.speak(VoiceAssistantHelper.welcomeSpeech(currentLanguage), currentLanguage)
-        }
     }
 
     // 1-minute idle voice prompt: polls AtomicLong passively (ZERO recompositions on touch!).
@@ -329,17 +331,35 @@ private fun AppRoot(
     }
 
     var publicMachines by remember { mutableStateOf<List<PublicMachineItem>>(emptyList()) }
+    var publicKarigar by remember { mutableStateOf<List<PublicKarigarItem>>(emptyList()) }
     LaunchedEffect(context) {
-        delay(400L)
+        delay(600L)
         try {
             val repo = withContext(Dispatchers.IO) {
                 if (FirebaseApp.getApps(context).isNotEmpty()) EmbroideryRepository(context) else null
             } ?: return@LaunchedEffect
-            repo.observePublicMachines()
-                .flowOn(Dispatchers.IO)
-                .collect { items ->
-                    publicMachines = items
+            launch {
+                try {
+                    repo.observePublicMachines()
+                        .distinctUntilChanged()
+                        .flowOn(Dispatchers.IO)
+                        .collect { items -> publicMachines = items }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
                 }
+            }
+            launch {
+                try {
+                    repo.observePublicKarigar()
+                        .distinctUntilChanged()
+                        .flowOn(Dispatchers.IO)
+                        .collect { items -> publicKarigar = items }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                }
+            }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (_: Throwable) {
@@ -384,6 +404,7 @@ private fun AppRoot(
                         isEmailVerified = user.isEmailVerified,
                         currentLanguage = currentLanguage,
                         publicMachines = publicMachines,
+                        publicKarigar = publicKarigar,
                         aiViewModel = aiViewModel,
                         onLanguageClick = { showLanguageSheet = true }
                     )
@@ -392,6 +413,7 @@ private fun AppRoot(
                 LocalAppScaffold(
                     currentLanguage = currentLanguage,
                     publicMachines = publicMachines,
+                    publicKarigar = publicKarigar,
                     aiViewModel = aiViewModel,
                     onLanguageClick = { showLanguageSheet = true },
                     onSignInClick = { showSignInScreen = true }
@@ -428,9 +450,9 @@ private fun AppRoot(
                 onOpenCatalog = { isFloatingAiChatOpen = false }
             )
 
-            // First-open Language picker (in-window overlay, instant dismiss, zero Dialog freeze!)
+            // Show Language picker on every fresh app open (saved language pre-highlighted!)
             StartupLanguageOverlay(
-                visible = !hasSelectedLaunchLanguage && !hasSelectedStored,
+                visible = !hasSelectedLaunchLanguage,
                 currentLanguage = currentLanguage,
                 onSelectLanguage = { selected ->
                     hasSelectedLaunchLanguage = true
@@ -467,6 +489,7 @@ private fun AppRoot(
 private fun LocalAppScaffold(
     currentLanguage: AppLanguage,
     publicMachines: List<PublicMachineItem>,
+    publicKarigar: List<PublicKarigarItem>,
     aiViewModel: AiAssistantViewModel,
     onLanguageClick: () -> Unit,
     onSignInClick: () -> Unit
@@ -518,6 +541,10 @@ private fun LocalAppScaffold(
                 moreSubTab = 2
                 currentTab = AppTab.MORE
             }
+            MainCategory.KARIGAR -> {
+                activeHub = HomeHub.KAAM_CHAHIYE
+                currentTab = AppTab.HOME
+            }
         }
     }
 
@@ -564,6 +591,30 @@ private fun LocalAppScaffold(
                         onAskAi = ::askAiScoped,
                         onBack = { activeHub = null }
                     )
+                    HomeHub.KAAM_CHAHIYE -> KarigarScreen(
+                        fixedRole = KarigarRole.SEEKING_WORK,
+                        publicKarigar = publicKarigar,
+                        currentUserId = "local",
+                        defaultName = "",
+                        isSignedIn = false,
+                        isSaving = false,
+                        onRequireSignIn = onSignInClick,
+                        onSubmitKarigar = { _, done -> done() },
+                        onAskAi = ::askAiScoped,
+                        onBack = { activeHub = null }
+                    )
+                    HomeHub.STAFF_CHAHIYE -> KarigarScreen(
+                        fixedRole = KarigarRole.HIRING,
+                        publicKarigar = publicKarigar,
+                        currentUserId = "local",
+                        defaultName = "",
+                        isSignedIn = false,
+                        isSaving = false,
+                        onRequireSignIn = onSignInClick,
+                        onSubmitKarigar = { _, done -> done() },
+                        onAskAi = ::askAiScoped,
+                        onBack = { activeHub = null }
+                    )
                     null -> HomeScreen(
                         strings = strings,
                         publicMachines = publicMachines,
@@ -574,7 +625,9 @@ private fun LocalAppScaffold(
                         },
                         onAskAi = ::askAiScoped,
                         onOpenBuyHub = { activeHub = HomeHub.BUY },
-                        onOpenSellHub = { activeHub = HomeHub.SELL }
+                        onOpenSellHub = { activeHub = HomeHub.SELL },
+                        onOpenKaamChahiye = { activeHub = HomeHub.KAAM_CHAHIYE },
+                        onOpenStaffChahiye = { activeHub = HomeHub.STAFF_CHAHIYE }
                     )
                 }
 
@@ -707,6 +760,7 @@ private fun AuthenticatedAppScaffold(
     isEmailVerified: Boolean,
     currentLanguage: AppLanguage,
     publicMachines: List<PublicMachineItem>,
+    publicKarigar: List<PublicKarigarItem>,
     aiViewModel: AiAssistantViewModel,
     onLanguageClick: () -> Unit
 ) {
@@ -791,6 +845,10 @@ private fun AuthenticatedAppScaffold(
                 moreSubTab = 2
                 currentTab = AppTab.MORE
             }
+            MainCategory.KARIGAR -> {
+                activeHub = HomeHub.KAAM_CHAHIYE
+                currentTab = AppTab.HOME
+            }
         }
     }
 
@@ -837,6 +895,34 @@ private fun AuthenticatedAppScaffold(
                         onAskAi = ::askAiScoped,
                         onBack = { activeHub = null }
                     )
+                    HomeHub.KAAM_CHAHIYE -> KarigarScreen(
+                        fixedRole = KarigarRole.SEEKING_WORK,
+                        publicKarigar = publicKarigar,
+                        currentUserId = uid,
+                        defaultName = userName,
+                        isSignedIn = true,
+                        isSaving = isSaving,
+                        onRequireSignIn = {},
+                        onSubmitKarigar = { submission, done ->
+                            viewModel.submitKarigarSubmission(submission, strings.savedSuccess, done)
+                        },
+                        onAskAi = ::askAiScoped,
+                        onBack = { activeHub = null }
+                    )
+                    HomeHub.STAFF_CHAHIYE -> KarigarScreen(
+                        fixedRole = KarigarRole.HIRING,
+                        publicKarigar = publicKarigar,
+                        currentUserId = uid,
+                        defaultName = userName,
+                        isSignedIn = true,
+                        isSaving = isSaving,
+                        onRequireSignIn = {},
+                        onSubmitKarigar = { submission, done ->
+                            viewModel.submitKarigarSubmission(submission, strings.savedSuccess, done)
+                        },
+                        onAskAi = ::askAiScoped,
+                        onBack = { activeHub = null }
+                    )
                     null -> HomeScreen(
                         strings = strings,
                         publicMachines = publicMachines,
@@ -847,7 +933,9 @@ private fun AuthenticatedAppScaffold(
                         },
                         onAskAi = ::askAiScoped,
                         onOpenBuyHub = { activeHub = HomeHub.BUY },
-                        onOpenSellHub = { activeHub = HomeHub.SELL }
+                        onOpenSellHub = { activeHub = HomeHub.SELL },
+                        onOpenKaamChahiye = { activeHub = HomeHub.KAAM_CHAHIYE },
+                        onOpenStaffChahiye = { activeHub = HomeHub.STAFF_CHAHIYE }
                     )
                 }
 

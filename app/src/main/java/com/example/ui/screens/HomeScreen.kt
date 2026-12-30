@@ -34,7 +34,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PrecisionManufacturing
 import androidx.compose.material.icons.rounded.Search
@@ -103,7 +105,9 @@ fun HomeScreen(
     onNavigateQuote: () -> Unit,
     onAskAi: (String) -> Unit = {},
     onOpenBuyHub: () -> Unit = {},
-    onOpenSellHub: () -> Unit = {}
+    onOpenSellHub: () -> Unit = {},
+    onOpenKaamChahiye: () -> Unit = {},
+    onOpenStaffChahiye: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -490,6 +494,30 @@ fun HomeScreen(
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         tag = "cat_parts_card",
                         onClick = { onSelectCategory(MainCategory.PARTS) }
+                    )
+                }
+
+                item {
+                    CategoryEntryCard(
+                        title = "Kaam Chahiye",
+                        subtitle = "Karigar • Operator • Helper (Multi & Aari) • Kitne Bande Kaam Karenge",
+                        icon = Icons.Rounded.Engineering,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tag = "cat_kaam_chahiye_card",
+                        onClick = onOpenKaamChahiye
+                    )
+                }
+
+                item {
+                    CategoryEntryCard(
+                        title = "Staff Chahiye",
+                        subtitle = "Need Karigar / Operator / Helper (Multi & Aari) • Kitne Bande Chahiye",
+                        icon = Icons.Rounded.Groups,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        tag = "cat_staff_chahiye_card",
+                        onClick = onOpenStaffChahiye
                     )
                 }
 

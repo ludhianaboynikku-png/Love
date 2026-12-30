@@ -242,6 +242,7 @@ fun CategoryFlowScreen(
                             MainCategory.AARI -> "1 to 39 Head • Enter your own Length × Width area"
                             MainCategory.MULTI -> "1 to 24 Head • Enter your own Length × Width area"
                             MainCategory.PARTS -> "Brand new Electronic & Mechanical parts • Buy or Wholesale Sell"
+                            MainCategory.KARIGAR -> "Multi & Aari Karigar • Kaam Chahiye / Karigar Chahiye"
                         },
                         icon = Icons.Rounded.FiberNew,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -257,6 +258,7 @@ fun CategoryFlowScreen(
                             MainCategory.AARI -> "Buy or Sell old Aari only (1 to 39 Head)"
                             MainCategory.MULTI -> "Buy or Sell old Multi only (1 to 24 Head)"
                             MainCategory.PARTS -> "Used Electronic & Mechanical parts • Buy or Sell"
+                            MainCategory.KARIGAR -> "Multi & Aari Karigar • Kaam Chahiye / Karigar Chahiye"
                         },
                         icon = Icons.Rounded.History,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,

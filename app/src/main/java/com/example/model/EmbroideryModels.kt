@@ -10,7 +10,8 @@ import kotlin.math.roundToLong
 enum class MainCategory(val code: String, val displayLabel: String) {
     AARI("AARI", "Aari"),
     MULTI("MULTI", "Multi"),
-    PARTS("PARTS", "Saman / Parts")
+    PARTS("PARTS", "Saman / Parts"),
+    KARIGAR("KARIGAR", "Karigar")
 }
 
 enum class ConditionChoice(val code: String, val displayLabel: String) {
@@ -261,6 +262,71 @@ data class PaymentRecord(
     val payerEmail: String = "",
     val payerMobile: String = "",
     val status: String = "PENDING_VERIFICATION",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class KarigarRole(val code: String, val label: String) {
+    SEEKING_WORK("SEEKING_WORK", "Kaam Chahiye"),
+    HIRING("HIRING", "Karigar / Helper Chahiye")
+}
+
+enum class KarigarWorkerType(val code: String, val label: String) {
+    KARIGAR("KARIGAR", "Karigar"),
+    OPERATOR("OPERATOR", "Operator"),
+    HELPER("HELPER", "Helper");
+
+    companion object {
+        fun fromCode(raw: String?): KarigarWorkerType =
+            entries.firstOrNull { it.code.equals(raw, ignoreCase = true) } ?: KARIGAR
+    }
+}
+
+/**
+ * Strictly zero-PII public Karigar / Operator / Helper projection stored in /public_karigar.
+ * ONLY stores role (SEEKING_WORK / HIRING), workerType (KARIGAR / OPERATOR / HELPER),
+ * machineCategory (MULTI / AARI), personCount, displayName, and 1/2-machine salary in INR.
+ * NO mobile, phone, email, address, current area, preferred area, or location allowed.
+ */
+@Keep
+@IgnoreExtraProperties
+data class PublicKarigarItem(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val role: String = "SEEKING_WORK", // SEEKING_WORK or HIRING
+    val workerType: String = "KARIGAR", // KARIGAR, OPERATOR, or HELPER
+    val machineCategory: String = "MULTI", // MULTI or AARI
+    val personCount: Long = 1L,
+    val displayName: String = "",
+    val salaryOneMachineInr: Long = 0L,
+    val salaryTwoMachinesInr: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Private full Karigar / Operator / Helper submission stored under /users/{userId}/karigar_submissions.
+ * Full details (current area, preferred area, mobile, address, notes) are visible ONLY to
+ * the submitting user and the verified Owner Inbox (ludhiana.boy.nikku@gmail.com).
+ */
+@Keep
+@IgnoreExtraProperties
+data class KarigarSubmission(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val role: String = "SEEKING_WORK", // SEEKING_WORK or HIRING
+    val workerType: String = "KARIGAR", // KARIGAR, OPERATOR, or HELPER
+    val machineCategory: String = "MULTI", // MULTI or AARI
+    val personCount: Long = 1L,
+    val name: String = "",
+    val currentArea: String = "",
+    val preferredArea: String = "",
+    val salaryOneMachineInr: Long = 0L,
+    val salaryTwoMachinesInr: Long = 0L,
+    val mobile: String = "",
+    val address: String = "",
+    val notes: String = "",
+    val status: String = "OPEN",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

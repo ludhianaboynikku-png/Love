@@ -82,7 +82,7 @@ import com.example.ui.theme.WhatsAppGreen
 import com.example.util.ExternalIntents
 
 private object LocalDrawableCache {
-    private val cache = LruCache<String, ImageBitmap>(8)
+    private val cache = LruCache<String, ImageBitmap>(16)
 
     fun get(resId: Int, maxPx: Int): ImageBitmap? = cache.get("${resId}_$maxPx")
 

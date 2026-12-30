@@ -5,7 +5,9 @@ import com.example.R
 import com.example.model.BuyRequest
 import com.example.model.CustomOrder
 import com.example.model.Inquiry
+import com.example.model.KarigarSubmission
 import com.example.model.PaymentRecord
+import com.example.model.PublicKarigarItem
 import com.example.model.PublicMachineItem
 import com.example.model.Quotation
 import com.example.model.SellListing
@@ -95,6 +97,22 @@ class EmbroideryRepository(private val db: FirebaseFirestore) {
             query.snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(PublicMachineItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observePublicKarigar(): Flow<List<PublicKarigarItem>> = flow {
+        val query = db.collection("public_karigar")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(100)
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(PublicKarigarItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error ->
                     if (error is CancellationException) throw error
@@ -418,6 +436,75 @@ class EmbroideryRepository(private val db: FirebaseFirestore) {
 
     suspend fun deleteCustomOrder(orderId: String): Result<Unit> =
         deleteDoc("custom_orders", orderId)
+
+    suspend fun addKarigarSubmission(submission: KarigarSubmission): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/karigar_submissions"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("karigar_submissions").document()
+            docPath = docRef.path
+            val safeRole = if (submission.role == "HIRING") "HIRING" else "SEEKING_WORK"
+            val safeWorkerType = when (submission.workerType.uppercase()) {
+                "OPERATOR" -> "OPERATOR"
+                "HELPER" -> "HELPER"
+                else -> "KARIGAR"
+            }
+            val safeCategory = if (submission.machineCategory == "AARI") "AARI" else "MULTI"
+            val safeCount = submission.personCount.coerceIn(1L, 100L)
+            val safeName = submission.name.trim().take(120)
+            val safeSalary1 = submission.salaryOneMachineInr.coerceIn(1L, 5_000_000L)
+            val safeSalary2 = submission.salaryTwoMachinesInr.coerceIn(1L, 5_000_000L)
+            val privatePayload = buildMap<String, Any> {
+                put("userId", uid)
+                put("role", safeRole)
+                put("workerType", safeWorkerType)
+                put("machineCategory", safeCategory)
+                put("personCount", safeCount)
+                put("name", safeName)
+                put("currentArea", submission.currentArea.trim().take(200))
+                put("preferredArea", submission.preferredArea.trim().take(200))
+                put("salaryOneMachineInr", safeSalary1)
+                put("salaryTwoMachinesInr", safeSalary2)
+                put("mobile", submission.mobile.trim().take(30))
+                put("address", submission.address.trim().take(400))
+                if (submission.notes.isNotBlank()) put("notes", submission.notes.trim().take(1000))
+                put("status", "OPEN")
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            val publicPayload = mapOf(
+                "ownerUid" to uid,
+                "role" to safeRole,
+                "workerType" to safeWorkerType,
+                "machineCategory" to safeCategory,
+                "personCount" to safeCount,
+                "displayName" to safeName,
+                "salaryOneMachineInr" to safeSalary1,
+                "salaryTwoMachinesInr" to safeSalary2,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            withTimeout(WRITE_TIMEOUT_MS) {
+                docRef.set(privatePayload).await()
+                runCatching {
+                    db.collection("public_karigar").document(docRef.id).set(publicPayload).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (_: TimeoutCancellationException) {
+            Result.failure(Exception("Connection timed out. Please check internet and try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteKarigarSubmission(submissionId: String): Result<Unit> {
+        runCatching { db.collection("public_karigar").document(submissionId).delete().await() }
+        return deleteDoc("karigar_submissions", submissionId)
+    }
 
     private suspend fun deleteDoc(subCollection: String, docId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/$subCollection/$docId"

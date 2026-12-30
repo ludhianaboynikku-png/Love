@@ -378,3 +378,120 @@ test("custom_orders validates Aari 1-39H, Multi 1-24H, mandatory areaSize, New/O
   );
 });
 
+test("karigar_submissions stays private and public_karigar strictly rejects PII fields", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Valid private submission succeeds for owner (with Helper + count)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("karigar_submissions").doc("k1").set({
+      userId: ALICE_UID,
+      role: "SEEKING_WORK",
+      workerType: "HELPER",
+      machineCategory: "AARI",
+      personCount: 3,
+      name: "Rajesh Kumar",
+      currentArea: "Surat Ring Road",
+      preferredArea: "Ludhiana Industrial Area",
+      salaryOneMachineInr: 12000,
+      salaryTwoMachinesInr: 18000,
+      mobile: "9988333050",
+      address: "Street 4, Surat",
+      notes: "3 helpers available together",
+      status: "OPEN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Invalid workerType or personCount rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("karigar_submissions").doc("k_bad_type").set({
+      userId: ALICE_UID,
+      role: "HIRING",
+      workerType: "MANAGER",
+      machineCategory: "MULTI",
+      personCount: 2,
+      name: "Factory",
+      currentArea: "Surat",
+      preferredArea: "Surat",
+      salaryOneMachineInr: 18000,
+      salaryTwoMachinesInr: 28000,
+      mobile: "9988333050",
+      address: "Ring Road",
+      status: "OPEN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("karigar_submissions").doc("k_bad_count").set({
+      userId: ALICE_UID,
+      role: "HIRING",
+      workerType: "OPERATOR",
+      machineCategory: "MULTI",
+      personCount: 0,
+      name: "Factory",
+      currentArea: "Surat",
+      preferredArea: "Surat",
+      salaryOneMachineInr: 18000,
+      salaryTwoMachinesInr: 28000,
+      mobile: "9988333050",
+      address: "Ring Road",
+      status: "OPEN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user and unauth cannot read private karigar submission
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("karigar_submissions").doc("k1").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("karigar_submissions").doc("k1").get());
+
+  // Valid zero-PII public_karigar document succeeds and is publicly readable
+  await assertSucceeds(
+    aliceDb.collection("public_karigar").doc("k1").set({
+      ownerUid: ALICE_UID,
+      role: "SEEKING_WORK",
+      workerType: "HELPER",
+      machineCategory: "AARI",
+      personCount: 3,
+      displayName: "Rajesh Kumar",
+      salaryOneMachineInr: 12000,
+      salaryTwoMachinesInr: 18000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("public_karigar").doc("k1").get());
+
+  // Any PII field (mobile, address, currentArea, preferredArea) in public_karigar is strictly rejected
+  for (const extra of [
+    { mobile: "9988333050" },
+    { address: "Ludhiana" },
+    { currentArea: "Surat" },
+    { preferredArea: "Ludhiana" },
+  ]) {
+    await assertFails(
+      aliceDb.collection("public_karigar").doc("k_bad").set({
+        ownerUid: ALICE_UID,
+        role: "HIRING",
+        workerType: "OPERATOR",
+        machineCategory: "MULTI",
+        personCount: 2,
+        displayName: "Deep Factory",
+        salaryOneMachineInr: 19000,
+        salaryTwoMachinesInr: 30000,
+        createdAt: now,
+        updatedAt: now,
+        ...extra,
+      })
+    );
+  }
+
+  // Cross-user cannot delete another user's public_karigar entry
+  await assertFails(bobDb.collection("public_karigar").doc("k1").delete());
+  await assertSucceeds(aliceDb.collection("public_karigar").doc("k1").delete());
+});

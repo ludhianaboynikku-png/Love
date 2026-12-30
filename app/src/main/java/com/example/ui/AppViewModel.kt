@@ -7,6 +7,7 @@ import com.example.data.EmbroideryRepository
 import com.example.model.BuyRequest
 import com.example.model.CustomOrder
 import com.example.model.Inquiry
+import com.example.model.KarigarSubmission
 import com.example.model.PaymentRecord
 import com.example.model.Quotation
 import com.example.model.SellListing
@@ -158,6 +159,14 @@ class AppViewModel(
 
     fun deleteCustomOrder(id: String) {
         runMutation("Order deleted") { repository.deleteCustomOrder(id) }
+    }
+
+    fun submitKarigarSubmission(submission: KarigarSubmission, successMsg: String, onDone: () -> Unit = {}) {
+        runMutation(successMsg, onDone) { repository.addKarigarSubmission(submission) }
+    }
+
+    fun deleteKarigarSubmission(id: String) {
+        runMutation("Karigar entry deleted") { repository.deleteKarigarSubmission(id) }
     }
 
     private fun runMutation(
